@@ -11,7 +11,12 @@ Route 5 — `ACTION_ASSIST` aimed at the default assistant package
 lands in the app, not in voice mode. The voice routes go to
 Google or nobody.
 
-## v1.1 — piece 3, the finger
+## v1.1 — piece 3, the finger — PROVEN
+
+Louis confirmed on his Galaxy S25 FE on 2026-12-25 evening:
+tapping OPEN VOICE opened Muse, the accessibility service
+auto-tapped the voice button, and the live voice call started
+with no further touch.
 
 One tap on the orange **OPEN VOICE** button:
 
@@ -49,8 +54,43 @@ The original six-route test is still in the app, unchanged:
 5. `ACTION_ASSIST` aimed at the default assistant's package
 6. `ACTION_VOICE_COMMAND` aimed at the default assistant's package
 
-No ads. No tracking. Nothing leaves the phone. The only
-permission-like switch is the accessibility service, which
-Louis turns on himself and can turn off any time.
+## v1.2 — piece 4, the ears
 
-Package: `com.louchart.nicksummon` · Version 1.1
+**START LISTENING** runs `WakeWordService`, a foreground
+service (microphone type, ongoing notification with a Stop
+action) that listens for "Hey Nick" and then runs the exact
+piece-3 chain above (`VoiceOpener`, shared with the orange
+button). No hands: say the words, Muse opens, voice button
+auto-taps, Nick talks.
+
+- Listening is a `SpeechRecognizer` restart loop (short
+  sessions, restarted on result/error with backoff). Gaps
+  between sessions can miss a "Hey Nick"; repeat it.
+- Engine: on-device recognition is preferred when the phone
+  offers it (Android 12+, toggleable); otherwise the default
+  recognizer (usually Google's) processes audio, often on
+  Google's servers. The log always names the active engine,
+  and an on-device language failure falls back to default.
+- Matching (`WakePhrase`): greeting (hey/hay/eh/ok/okay) +
+  nick/nik/nic/nicky/nicki, anywhere in the phrase, partial
+  results included. Near misses ("a nick", "hey mick", bare
+  "nick") are logged with the reason, never fired on.
+- After a trigger the ears pause: Muse gets the mic, a
+  30-second minimum cooldown runs, and listening resumes
+  only once the phone no longer reports a call in progress
+  (`AudioManager` mode), so conversation can't re-fire it.
+- Big status (LISTENING / HEARD HEY NICK / OPENING VOICE),
+  last-heard phrase, restart counts and every heard phrase
+  go to the same on-phone diagnostic log. Wake lock is a
+  toggle (default on; battery cost stated in-app). Possible
+  recognizer beeps and the system mic indicator cannot be
+  silenced by the app.
+- Microphone permission is requested in-app with plain
+  instructions. The six-route test and OPEN VOICE button are
+  unchanged.
+
+No ads. No tracking. Heard phrases are logged on the phone
+only. The accessibility service and microphone permission
+are Louis's to turn on/off any time.
+
+Package: `com.louchart.nicksummon` · Version 1.2
