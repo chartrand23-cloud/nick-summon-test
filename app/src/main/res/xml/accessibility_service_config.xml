@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Piece 3 tap service configuration.
+
+  packageNames restricts this service to events from the Muse
+  app ONLY (com.facebook.aura). Android will not even deliver
+  events from other apps to it. Even inside Muse, the service
+  does nothing unless the test button armed it for 10 seconds.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_description"
+    android:notificationTimeout="100"
+    android:packageNames="com.facebook.aura" />
