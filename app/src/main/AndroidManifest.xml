@@ -48,7 +48,9 @@
         <!-- Piece 3: the "finger". Louis enables this himself in
              Settings > Accessibility. Restricted to Muse events
              only (see res/xml/accessibility_service_config.xml),
-             and it only taps during a 10-second armed window. -->
+             and it only taps during a short armed window. v1.4:
+             locked widget taps knock on the default assistant
+             (un-aimed ACTION_ASSIST); see TalkWidgetReceiver. -->
         <service
             android:name=".NickTapService"
             android:exported="true"
