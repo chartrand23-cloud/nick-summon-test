@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("Nick Summon Test v1.3 — widget + finger");
+        title.setText("Nick Summon Test v1.3.2 — widget + finger");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         root.addView(title);
@@ -350,23 +350,32 @@ public class MainActivity extends Activity {
         });
         root.addView(reset);
 
-        scroll = new ScrollView(this);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        sp.topMargin = dp(10);
-        scroll.setLayoutParams(sp);
+        TextView logHeading = new TextView(this);
+        logHeading.setText("LOG — newest at the bottom:");
+        logHeading.setTextColor(Color.WHITE);
+        logHeading.setTextSize(18);
+        logHeading.setPadding(0, dp(14), 0, dp(4));
+        root.addView(logHeading);
+
         logView = new TextView(this);
         logView.setTextColor(Color.rgb(190, 255, 200));
         logView.setTextSize(17);
         logView.setTextIsSelectable(true);
-        scroll.addView(logView);
-        root.addView(scroll);
+        root.addView(logView);
 
-        setContentView(root);
+        // Whole page scrolls. Before v1.3.2 only the log area was
+        // meant to scroll, but the buttons/text above filled the
+        // screen and squeezed it to zero height — Louis could not
+        // reach the log at all.
+        scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.rgb(11, 26, 60));
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        setContentView(scroll);
 
         SharedPreferences prefs = SummonLog.prefs(this);
         nextRoute = prefs.getInt(SummonLog.KEY_ROUTE, 0);
-        log("App opened (v1.3).");
+        log("App opened (v1.3.2).");
         logDeviceInfo();
         updateButton();
         updateFallbackUi();
@@ -433,7 +442,6 @@ public class MainActivity extends Activity {
         String saved = SummonLog.readLog(this);
         if (!saved.contentEquals(logView.getText())) {
             logView.setText(saved);
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         }
         String status = SummonLog.getStatus(this);
         if (SummonLog.isArmed(this)) {
