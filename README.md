@@ -54,7 +54,47 @@ The original six-route test is still in the app, unchanged:
 5. `ACTION_ASSIST` aimed at the default assistant's package
 6. `ACTION_VOICE_COMMAND` aimed at the default assistant's package
 
-## v1.2 — piece 4, the ears
+## v1.3 — Talk to Nick widget (main route)
+
+Louis tested the v1.2 ears on his Galaxy on 2026-12-25:
+the recognizer beeping was annoying and battery use was a
+worry. His pivot: "just a lockscreen button so when i press
+it i can talk to you while locked."
+
+v1.3 adds the **Talk to Nick** app widget (orange, mic motif,
+2x2 by default, resizable smaller):
+
+- Place it on the home screen like any widget, and on the
+  lock screen through Samsung Good Lock / LockStar — the
+  same placement route as Direct Remote's proven 2x2 voice
+  widget.
+- The tap is a **broadcast PendingIntent** to
+  `TalkWidgetReceiver` (proven Direct Remote pattern:
+  broadcast taps from the lock screen don't demand unlock the
+  way activity taps do). No screen of our own appears.
+- The receiver logs the tap and the keyguard lock state, then
+  runs the same `VoiceOpener` chain, armed for **30 seconds**
+  instead of 10. Honest unknown: whether Muse opens over the
+  lock screen or Android demands unlock first. If unlock is
+  demanded, the longer arm window means the chain still
+  completes right after unlock — Muse comes forward, the
+  still-armed tap service presses voice. The tap service
+  never searches or taps while the keyguard is locked, and
+  its fallback timer starts at unlock, not behind the lock.
+  No lock-screen bypass is attempted.
+- If Android blocks the background activity launch outright
+  (silent, no exception), the log shows the launch was handed
+  over with no following "Muse window seen" line — that
+  absence is the tell.
+- The widget is static (`updatePeriodMillis=0`): no polling,
+  no battery cost while it sits there.
+
+The ears stay in the app but are now clearly secondary:
+labelled optional, below the widget instructions, default
+OFF, never auto-starting. They may still suit a plugged-in
+shelf phone (Motorola) where beeping/battery matter less.
+
+## v1.2 — piece 4, the ears (tested; beeping/battery annoyed Louis)
 
 **START LISTENING** runs `WakeWordService`, a foreground
 service (microphone type, ongoing notification with a Stop
@@ -93,4 +133,4 @@ No ads. No tracking. Heard phrases are logged on the phone
 only. The accessibility service and microphone permission
 are Louis's to turn on/off any time.
 
-Package: `com.louchart.nicksummon` · Version 1.2
+Package: `com.louchart.nicksummon` · Version 1.3
