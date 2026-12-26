@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Package visibility: let resolveActivity() see who handles
-         the assist intents, so the diagnostics can name the handler. -->
+         the assist intents, so the diagnostics can name the handler.
+         The Muse package is named so route 5 diagnostics can see it. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.ASSIST" />
@@ -16,6 +17,7 @@
         <intent>
             <action android:name="android.intent.action.SEARCH_LONG_PRESS" />
         </intent>
+        <package android:name="com.facebook.aura" />
     </queries>
 
     <application
@@ -29,5 +31,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Piece 3: the "finger". Louis enables this himself in
+             Settings > Accessibility. Restricted to Muse events
+             only (see res/xml/accessibility_service_config.xml),
+             and it only taps during a 10-second armed window. -->
+        <service
+            android:name=".NickTapService"
+            android:exported="true"
+            android:label="Nick Summon Test"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
     </application>
 </manifest>
