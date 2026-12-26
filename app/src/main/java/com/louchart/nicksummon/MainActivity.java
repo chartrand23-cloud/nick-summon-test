@@ -1,7 +1,6 @@
 package com.louchart.nicksummon;
 
 import android.app.Activity;
-import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -21,7 +20,6 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -35,11 +33,12 @@ import java.util.Locale;
  * route, in order, and logs exactly what happened on screen.
  * One screenshot of the log settles which routes work.
  *
- * Routes (all documented, public Android intents — no
- * accessibility tricks, no consent bypass; Louis summoning
- * his own assistant on his own phone):
+ * Routes (standard Android assist intents — no accessibility
+ * tricks, no consent bypass; Louis summoning his own
+ * assistant on his own phone):
  *   1. ACTION_ASSIST
- *   2. ACTION_VOICE_ASSIST
+ *   2. "android.intent.action.VOICE_ASSIST" (literal string;
+ *      Intent has no public ACTION_VOICE_ASSIST constant)
  *   3. ACTION_VOICE_COMMAND
  *   4. ACTION_SEARCH_LONG_PRESS
  *   5. ACTION_ASSIST aimed at the default assistant's package
@@ -64,7 +63,7 @@ public class MainActivity extends Activity {
 
     private static final String[] ROUTE_NAMES = {
             "Route 1: ACTION_ASSIST",
-            "Route 2: ACTION_VOICE_ASSIST",
+            "Route 2: VOICE_ASSIST (literal action string)",
             "Route 3: ACTION_VOICE_COMMAND",
             "Route 4: ACTION_SEARCH_LONG_PRESS",
             "Route 5: ACTION_ASSIST -> assistant package",
@@ -207,7 +206,10 @@ public class MainActivity extends Activity {
             case 0:
                 return new Intent(Intent.ACTION_ASSIST);
             case 1:
-                return new Intent(Intent.ACTION_VOICE_ASSIST);
+                // No public Intent.ACTION_VOICE_ASSIST constant exists;
+                // this literal is the underlying action string (seen in
+                // Chromium's GSAUtils as VOICE_SEARCH_INTENT_ACTION).
+                return new Intent("android.intent.action.VOICE_ASSIST");
             case 2:
                 return new Intent(Intent.ACTION_VOICE_COMMAND);
             case 3:
@@ -227,24 +229,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Package of the currently selected assistant, or null. */
+    /**
+     * Package of the currently selected assistant, or null.
+     *
+     * Read from the voice_interaction_service secure setting, which
+     * names the selected assistant's VoiceInteractionService component.
+     * RoleManager has no public API to list role holders
+     * (getRoleHolders is not public), so there is no public fallback;
+     * if the setting is empty, routes 5-6 report the skip honestly.
+     */
     private String defaultAssistantPackage() {
         String service = Settings.Secure.getString(
                 getContentResolver(), "voice_interaction_service");
         if (!TextUtils.isEmpty(service)) {
             ComponentName cn = ComponentName.unflattenFromString(service);
             if (cn != null) return cn.getPackageName();
-        }
-        if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                RoleManager rm = getSystemService(RoleManager.class);
-                if (rm != null) {
-                    List<String> holders = rm.getRoleHolders(RoleManager.ROLE_ASSISTANT);
-                    if (holders != null && !holders.isEmpty()) return holders.get(0);
-                }
-            } catch (Exception ignored) {
-                // Diagnostics only; routes 5-6 will report the skip.
-            }
         }
         return null;
     }
@@ -255,7 +254,8 @@ public class MainActivity extends Activity {
         String service = Settings.Secure.getString(
                 getContentResolver(), "voice_interaction_service");
         log("Default assistant service: " + (TextUtils.isEmpty(service) ? "(none set)" : service));
-        log("Default assistant package: " + defaultAssistantPackage());
+        log("Default assistant package (from voice_interaction_service): "
+                + defaultAssistantPackage());
         log("Note: showSession() is assistant-only; not available to this app.");
     }
 
