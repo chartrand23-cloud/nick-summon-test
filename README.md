@@ -59,6 +59,63 @@ The original six-route test is still in the app, unchanged:
 5. `ACTION_ASSIST` aimed at the default assistant's package
 6. `ACTION_VOICE_COMMAND` aimed at the default assistant's package
 
+## v1.4 — assistant-session knock (locked widget tap)
+
+v1.3.2 result (Louis's Galaxy, 2026-12-25 ~22:36): lock-screen
+widget tap did nothing visible until unlock; log showed
+keyguard locked -> waited -> Muse window seen after unlock ->
+exact "Start voice call" node tapped via ACTION_CLICK, no
+fallback -> call started. Louis: "if i gotta unlock the
+screen anyway then whats the point" — and chose to try the
+assistant-session route.
+
+v1.4 changes only the **locked** widget tap:
+
+- Unlocked widget tap, OPEN VOICE button, ears, and the
+  six-route test are unchanged (proven Route 5 chain).
+- Locked widget tap arms the tap service for 30s and fires
+  `ACTION_ASSIST` **un-aimed** (no package), so Android routes
+  it to the default assistant (Muse) as an assistant
+  invocation instead of opening Muse's app activity. An
+  assistant session/sheet may be allowed over the lock screen
+  where an app window is held behind the keyguard.
+- Intent research: `ACTION_ASSIST` documented extras are
+  `EXTRA_ASSIST_PACKAGE`, `EXTRA_ASSIST_CONTEXT`, optionally
+  `EXTRA_REFERRER`; those are what we set (logged verbatim).
+  `VoiceInteractionSession.SHOW_WITH_ASSIST` / `SHOW_SOURCE_*`
+  are `onShow()` flags set by the system/assistant service via
+  `showSession()` — no documented intent extra lets a
+  third-party app request them, so we don't pretend to.
+- While locked, the tap service searches Muse's window
+  (interactive-windows list, Muse root only) and may
+  `ACTION_CLICK` **only** an exact, clickable
+  "Start voice call" node (score 100). Never a gesture or
+  fallback tap while locked. It logs the clickable candidates
+  seen while locked (first look), whether labels suggest the
+  sheet is already listening, and the active-window package if
+  no Muse window is visible.
+- If still locked with nothing tapped ~10s after the knock,
+  it logs "assistant route did not open voice over the lock
+  screen" once and stays armed. If Louis then unlocks inside
+  the 30s window, it fires proven Route 5 **once** (no loop,
+  window not extended) and normal unlocked search/fallback
+  rules apply, fallback timer starting at unlock.
+- No lock-screen bypass is attempted. If Muse/Android demand
+  unlock, that is the result.
+
+Honest unknowns: whether un-aimed `ACTION_ASSIST` from a
+widget broadcast produces Muse's assistant session at all
+(it may open the app, a picker, or nothing); whether any
+sheet shows over the keyguard; whether it listens/talks
+locked; what nodes it exposes to accessibility; whether
+background-launch restrictions silently block the knock.
+
+Test: install over v1.3.2 (fixed test key; accessibility
+should stay on — if the service shows OFF, re-enable it),
+lock the phone, tap the lock-screen widget, touch nothing.
+Note: sheet appears? listening? Nick talks without unlock?
+unlock demanded? Then screenshot the log either way.
+
 ## v1.3 — Talk to Nick widget (main route)
 
 Louis tested the v1.2 ears on his Galaxy on 2026-12-25:
