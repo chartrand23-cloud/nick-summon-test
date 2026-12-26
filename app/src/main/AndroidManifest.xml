@@ -63,10 +63,35 @@
         </service>
         <!-- Piece 4: the "ears". Foreground service listening for
              "Hey Nick"; started/stopped by Louis's button tap or
-             the notification's Stop action. -->
+             the notification's Stop action. Optional since v1.3:
+             beeping/battery annoyed Louis; never auto-starts. -->
         <service
             android:name=".WakeWordService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- v1.3 main route: "Talk to Nick" widget (home screen,
+             and lock screen via Good Lock/LockStar). Tap is a
+             broadcast PendingIntent to TalkWidgetReceiver — the
+             proven Direct Remote pattern that does not demand
+             unlock the way an activity tap does. -->
+        <receiver
+            android:name=".TalkWidgetProvider"
+            android:exported="true"
+            android:label="Talk to Nick">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_talk_info" />
+        </receiver>
+        <receiver
+            android:name=".TalkWidgetReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.louchart.nicksummon.TALK_TO_NICK" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
