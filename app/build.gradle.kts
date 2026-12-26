@@ -10,8 +10,8 @@ android {
         applicationId = "com.louchart.nicksummon"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 6
+        versionName = "1.3.2"
     }
     // Fixed test signing key (committed on purpose, test app only —
     // never a Play/store key) so every build has the same signature
