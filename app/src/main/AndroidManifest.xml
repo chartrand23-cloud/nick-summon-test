@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Piece 4 (ears): microphone + foreground service so the
+         wake-word listener can run with the screen off. Louis
+         grants the microphone permission himself; the service
+         only runs after he taps START LISTENING. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Package visibility: let resolveActivity() see who handles
          the assist intents, so the diagnostics can name the handler.
          The Muse package is named so route 5 diagnostics can see it. -->
@@ -18,6 +28,9 @@
             <action android:name="android.intent.action.SEARCH_LONG_PRESS" />
         </intent>
         <package android:name="com.facebook.aura" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application
@@ -48,5 +61,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <!-- Piece 4: the "ears". Foreground service listening for
+             "Hey Nick"; started/stopped by Louis's button tap or
+             the notification's Stop action. -->
+        <service
+            android:name=".WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>
