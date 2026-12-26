@@ -27,6 +27,11 @@ final class SummonLog {
     static final String KEY_FALLBACK_X = "piece3_fallback_x_pct";
     static final String KEY_FALLBACK_Y = "piece3_fallback_y_pct";
     static final String KEY_AWAITING_RETURN = "awaiting_return";
+    static final String KEY_WAKE_STATUS = "ears_status";
+    static final String KEY_LAST_HEARD = "ears_last_heard";
+    static final String KEY_LISTENING = "ears_listening";
+    static final String KEY_WAKELOCK_ON = "ears_wakelock_on";
+    static final String KEY_ONDEVICE_ON = "ears_ondevice_on";
 
     /** Package of the Muse app — the only app the tap service watches. */
     static final String MUSE_PACKAGE = "com.facebook.aura";
@@ -76,5 +81,25 @@ final class SummonLog {
 
     static boolean isArmed(Context context) {
         return armedUntil(context) > System.currentTimeMillis();
+    }
+
+    static void setWakeStatus(Context context, String status) {
+        prefs(context).edit().putString(KEY_WAKE_STATUS, status).apply();
+    }
+
+    static String getWakeStatus(Context context) {
+        return prefs(context).getString(KEY_WAKE_STATUS, "Ears: OFF.");
+    }
+
+    static void setLastHeard(Context context, String phrase) {
+        prefs(context).edit().putString(KEY_LAST_HEARD, phrase).apply();
+    }
+
+    static String getLastHeard(Context context) {
+        return prefs(context).getString(KEY_LAST_HEARD, "(nothing yet)");
+    }
+
+    static boolean isListening(Context context) {
+        return prefs(context).getBoolean(KEY_LISTENING, false);
     }
 }

@@ -1,8 +1,8 @@
 package com.louchart.nicksummon;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -26,21 +26,28 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Nick Summon Test v1.1
+ * Nick Summon Test v1.2
  *
  * v1.0 proved (Louis's Galaxy, 2026-12-25): Route 5
  * (ACTION_ASSIST aimed at the default assistant package,
  * com.facebook.aura) opens Muse directly with no picker,
  * but lands in the app, not in a live voice call.
  *
- * v1.1 adds "piece 3", the finger: one tap on the orange
- * button arms NickTapService for 10 seconds and fires
- * Route 5. The service (which Louis enables himself in
- * Accessibility Settings, restricted to Muse events only)
- * finds Muse's voice-call button and taps it once, logging
- * exactly what it found and did. Goal: voice call starts
- * with no further touch — the last piece before a wake-word
- * shelf phone that needs no hands.
+ * v1.1 "piece 3", the finger — PROVEN on the Galaxy the same
+ * evening: one tap on the orange button arms NickTapService
+ * for 10 seconds and fires Route 5; the service (enabled by
+ * Louis in Accessibility Settings, Muse events only) taps
+ * Muse's voice-call button once. Voice call started with no
+ * further touch. That chain now lives in VoiceOpener.
+ *
+ * v1.2 adds "piece 4", the ears: START LISTENING runs
+ * WakeWordService, which listens for "Hey Nick" in a
+ * SpeechRecognizer restart loop and runs the same VoiceOpener
+ * chain when it hears it. Goal: no hands at all — say the
+ * words, Nick talks. Limits are stated plainly in the app
+ * text and WakeWordService: restart gaps can miss the phrase,
+ * the default engine sends audio to Google's service,
+ * beeps/mic indicator may show, battery drains.
  *
  * The six-route test from v1.0 is unchanged below the piece 3
  * controls. Gemini's hub review fixes are in: insets guarded
@@ -49,12 +56,17 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
 
-    private static final long ARM_WINDOW_MS = 10_000L;
+    private static final int MIC_PERMISSION_REQUEST = 41;
 
     private TextView logView;
     private TextView statusView;
     private ScrollView scroll;
     private Button summonButton;
+    private Button listenButton;
+    private Button wakeLockToggle;
+    private Button onDeviceToggle;
+    private TextView wakeStatusView;
+    private TextView lastHeardView;
     private Button fallbackToggle;
     private EditText fallbackX;
     private EditText fallbackY;
@@ -104,7 +116,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("Nick Summon Test v1.1 — piece 3: the finger");
+        title.setText("Nick Summon Test v1.2 — ears + finger");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         root.addView(title);
@@ -127,6 +139,83 @@ public class MainActivity extends Activity {
         piece3.setLayoutParams(p3);
         piece3.setOnClickListener(v -> runPiece3());
         root.addView(piece3);
+
+        wakeStatusView = new TextView(this);
+        wakeStatusView.setTextColor(Color.rgb(140, 255, 170));
+        wakeStatusView.setTextSize(24);
+        wakeStatusView.setPadding(0, dp(8), 0, dp(2));
+        root.addView(wakeStatusView);
+
+        lastHeardView = new TextView(this);
+        lastHeardView.setTextColor(Color.WHITE);
+        lastHeardView.setTextSize(18);
+        lastHeardView.setPadding(0, 0, 0, dp(4));
+        root.addView(lastHeardView);
+
+        listenButton = new Button(this);
+        listenButton.setTextSize(26);
+        listenButton.setTextColor(Color.WHITE);
+        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(150));
+        lb.topMargin = dp(4);
+        lb.bottomMargin = dp(8);
+        listenButton.setLayoutParams(lb);
+        listenButton.setOnClickListener(v -> toggleListening());
+        root.addView(listenButton);
+
+        LinearLayout earsRow = new LinearLayout(this);
+        earsRow.setOrientation(LinearLayout.HORIZONTAL);
+        wakeLockToggle = new Button(this);
+        wakeLockToggle.setTextSize(15);
+        wakeLockToggle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        wakeLockToggle.setOnClickListener(v -> {
+            boolean now = !SummonLog.prefs(this)
+                    .getBoolean(SummonLog.KEY_WAKELOCK_ON, true);
+            SummonLog.prefs(this).edit()
+                    .putBoolean(SummonLog.KEY_WAKELOCK_ON, now).apply();
+            updateEarsToggles();
+            log("Ears wake lock is now " + (now ? "ON" : "OFF")
+                    + " (takes effect next START LISTENING).");
+        });
+        earsRow.addView(wakeLockToggle);
+        onDeviceToggle = new Button(this);
+        onDeviceToggle.setTextSize(15);
+        onDeviceToggle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        onDeviceToggle.setOnClickListener(v -> {
+            boolean now = !SummonLog.prefs(this)
+                    .getBoolean(SummonLog.KEY_ONDEVICE_ON, true);
+            SummonLog.prefs(this).edit()
+                    .putBoolean(SummonLog.KEY_ONDEVICE_ON, now).apply();
+            updateEarsToggles();
+            log("Ears on-device preference is now " + (now ? "ON" : "OFF")
+                    + " (takes effect next START LISTENING).");
+        });
+        earsRow.addView(onDeviceToggle);
+        root.addView(earsRow);
+
+        TextView earsHow = new TextView(this);
+        earsHow.setTextColor(Color.rgb(207, 216, 240));
+        earsHow.setTextSize(16);
+        earsHow.setPadding(0, dp(8), 0, dp(4));
+        earsHow.setText("How the ears work, plainly:\n"
+                + "Tap START LISTENING and say \"Hey Nick\". The phone "
+                + "listens in short sessions, restarted in a loop. When "
+                + "it hears the words it does exactly what the orange "
+                + "button does: opens Muse and auto-taps voice.\n"
+                + "Honest limits: the gaps between sessions can miss a "
+                + "\"Hey Nick\" — say it again. If the log says the "
+                + "default engine is active, audio goes to Google's "
+                + "speech service; the on-device engine (Android 12+, "
+                + "if this phone offers it) keeps audio on the phone. "
+                + "You may hear small beeps and see the mic dot. "
+                + "Listening drains battery — keep a shelf phone "
+                + "plugged in. After a trigger the ears pause during "
+                + "the call and resume when it ends. Heard phrases go "
+                + "in the log below, on this phone only. STOP any time "
+                + "with the big button or the notification.");
+        root.addView(earsHow);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -240,10 +329,11 @@ public class MainActivity extends Activity {
 
         SharedPreferences prefs = SummonLog.prefs(this);
         nextRoute = prefs.getInt(SummonLog.KEY_ROUTE, 0);
-        log("App opened (v1.1).");
+        log("App opened (v1.2).");
         logDeviceInfo();
         updateButton();
         updateFallbackUi();
+        updateEarsToggles();
         refreshFromPrefs();
     }
 
@@ -316,57 +406,116 @@ public class MainActivity extends Activity {
         if (!status.contentEquals(statusView.getText())) {
             statusView.setText(status);
         }
+        String wake = SummonLog.getWakeStatus(this);
+        if (!wake.contentEquals(wakeStatusView.getText())) {
+            wakeStatusView.setText(wake);
+        }
+        String heard = "Last heard: \"" + SummonLog.getLastHeard(this) + "\"";
+        if (!heard.contentEquals(lastHeardView.getText())) {
+            lastHeardView.setText(heard);
+        }
+        boolean listening = SummonLog.isListening(this);
+        String label = listening
+                ? "STOP LISTENING"
+                : "START LISTENING\nfor \"Hey Nick\"";
+        if (!label.contentEquals(listenButton.getText())) {
+            listenButton.setText(label);
+            listenButton.setBackgroundColor(listening
+                    ? Color.rgb(192, 57, 43) : Color.rgb(39, 174, 96));
+        }
     }
 
-    /** Is NickTapService switched on in Accessibility Settings? */
-    private boolean isTapServiceEnabled() {
-        String enabled = Settings.Secure.getString(getContentResolver(),
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (TextUtils.isEmpty(enabled)) return false;
-        ComponentName mine = new ComponentName(this, NickTapService.class);
-        for (String part : enabled.split(":")) {
-            ComponentName cn = ComponentName.unflattenFromString(part);
-            if (mine.equals(cn)) return true;
+    private void updateEarsToggles() {
+        boolean wakeLock = SummonLog.prefs(this)
+                .getBoolean(SummonLog.KEY_WAKELOCK_ON, true);
+        wakeLockToggle.setText("Wake lock: " + (wakeLock ? "ON" : "OFF"));
+        boolean onDevice = SummonLog.prefs(this)
+                .getBoolean(SummonLog.KEY_ONDEVICE_ON, true);
+        onDeviceToggle.setText("Prefer on-device: " + (onDevice ? "ON" : "OFF"));
+    }
+
+    private void toggleListening() {
+        if (SummonLog.isListening(this)) {
+            Intent stop = new Intent(this, WakeWordService.class)
+                    .setAction(WakeWordService.ACTION_STOP);
+            startService(stop);
+            log("Ears: stop requested.");
+            refreshFromPrefs();
+            return;
         }
-        return false;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            log("Ears need the microphone permission. Android will ask now — "
+                    + "tap Allow (\"While using the app\" is fine; listening "
+                    + "starts from this button).");
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(new String[]{
+                        Manifest.permission.RECORD_AUDIO,
+                        Manifest.permission.POST_NOTIFICATIONS},
+                        MIC_PERMISSION_REQUEST);
+            } else {
+                requestPermissions(new String[]{
+                        Manifest.permission.RECORD_AUDIO},
+                        MIC_PERMISSION_REQUEST);
+            }
+            return;
+        }
+        startListeningService();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != MIC_PERMISSION_REQUEST) return;
+        boolean micGranted = false;
+        for (int i = 0; i < permissions.length; i++) {
+            if (Manifest.permission.RECORD_AUDIO.equals(permissions[i])
+                    && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+                micGranted = true;
+            }
+        }
+        if (micGranted) {
+            log("Microphone permission granted. Starting ears…");
+            startListeningService();
+        } else {
+            log("Microphone permission NOT granted, so the ears cannot "
+                    + "listen. To allow later: Settings > Apps > Nick "
+                    + "Summon Test > Permissions > Microphone > Allow.");
+            SummonLog.setWakeStatus(this,
+                    "Ears: microphone permission needed — see log.");
+        }
+        refreshFromPrefs();
+    }
+
+    private void startListeningService() {
+        if (!VoiceOpener.isTapServiceEnabled(this)) {
+            log("Warning: piece 3 tap service is OFF. The ears will "
+                    + "listen and log what they hear, but \"Hey Nick\" "
+                    + "cannot open voice until the service is on "
+                    + "(Settings > Accessibility > Installed apps).");
+        }
+        Intent start = new Intent(this, WakeWordService.class)
+                .setAction(WakeWordService.ACTION_START);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(start);
+            } else {
+                startService(start);
+            }
+            log("Ears: start requested. Say \"Hey Nick\" and watch "
+                    + "the status and log.");
+        } catch (Exception e) {
+            log("Ears: could not start service: "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        refreshFromPrefs();
     }
 
     private void runPiece3() {
         saveFallbackPosition();
-        if (!isTapServiceEnabled()) {
-            SummonLog.setStatus(this,
-                    "Piece 3: service is OFF — turn it on in Accessibility Settings first.");
-            log("Piece 3: tap service is OFF. Turn it on: Settings > Accessibility "
-                    + "> Installed apps > Nick Summon Test. (Button above opens Settings.)");
-            refreshFromPrefs();
-            return;
-        }
-        String pkg = defaultAssistantPackage();
-        if (pkg == null) {
-            log("Piece 3: could not work out the default assistant package. "
-                    + "Is Muse set as the default assistant?");
-            refreshFromPrefs();
-            return;
-        }
-        SummonLog.arm(this, System.currentTimeMillis() + ARM_WINDOW_MS);
-        SummonLog.setStatus(this, "Piece 3: ARMED — opening Muse…");
-        SummonLog.prefs(this).edit()
-                .putBoolean(SummonLog.KEY_AWAITING_RETURN, true).apply();
-        log("--- Piece 3 test ---");
-        log("Armed for 10s. Firing Route 5 (ACTION_ASSIST -> " + pkg + ").");
-        Intent intent = new Intent(Intent.ACTION_ASSIST).setPackage(pkg);
-        try {
-            startActivity(intent);
-            log("Muse opening. Service is watching for the voice button…");
-        } catch (ActivityNotFoundException e) {
-            SummonLog.disarm(this);
-            SummonLog.setStatus(this, "Piece 3: Muse did not open.");
-            log("FAILED ActivityNotFoundException: " + e.getMessage() + " Disarmed.");
-        } catch (SecurityException e) {
-            SummonLog.disarm(this);
-            SummonLog.setStatus(this, "Piece 3: Muse did not open.");
-            log("FAILED SecurityException: " + e.getMessage() + " Disarmed.");
-        }
+        VoiceOpener.openVoice(this, "OPEN VOICE button");
         refreshFromPrefs();
     }
 
@@ -445,12 +594,12 @@ public class MainActivity extends Activity {
             case 3:
                 return new Intent(Intent.ACTION_SEARCH_LONG_PRESS);
             case 4: {
-                String pkg = defaultAssistantPackage();
+                String pkg = VoiceOpener.defaultAssistantPackage(this);
                 if (pkg == null) return null;
                 return new Intent(Intent.ACTION_ASSIST).setPackage(pkg);
             }
             case 5: {
-                String pkg = defaultAssistantPackage();
+                String pkg = VoiceOpener.defaultAssistantPackage(this);
                 if (pkg == null) return null;
                 return new Intent(Intent.ACTION_VOICE_COMMAND).setPackage(pkg);
             }
@@ -459,40 +608,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * Package of the currently selected assistant, or null.
-     *
-     * Primary: voice_interaction_service (the selected assistant's
-     * VoiceInteractionService component). Fallback (Gemini hub
-     * review bug 3): the older "assistant" secure setting, which
-     * names the assistant component directly and can be set even
-     * when voice_interaction_service is empty.
-     */
-    private String defaultAssistantPackage() {
-        String pkg = packageFromSetting("voice_interaction_service");
-        if (pkg != null) return pkg;
-        return packageFromSetting("assistant");
-    }
-
-    private String packageFromSetting(String key) {
-        String value = Settings.Secure.getString(getContentResolver(), key);
-        if (!TextUtils.isEmpty(value)) {
-            ComponentName cn = ComponentName.unflattenFromString(value);
-            if (cn != null) return cn.getPackageName();
-        }
-        return null;
-    }
-
     private void logDeviceInfo() {
         log("Phone: " + Build.MANUFACTURER + " " + Build.MODEL
                 + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
         String service = Settings.Secure.getString(
                 getContentResolver(), "voice_interaction_service");
         log("Default assistant service: " + (TextUtils.isEmpty(service) ? "(none set)" : service));
-        log("Default assistant package: " + defaultAssistantPackage());
-        log("Piece 3 tap service: " + (isTapServiceEnabled() ? "ON" : "OFF")
+        log("Default assistant package: " + VoiceOpener.defaultAssistantPackage(this));
+        log("Piece 3 tap service: " + (VoiceOpener.isTapServiceEnabled(this) ? "ON" : "OFF")
                 + " (Settings > Accessibility > Installed apps > Nick Summon Test)");
         log("Note: showSession() is assistant-only; not available to this app.");
+        log("Ears: microphone permission "
+                + (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED
+                        ? "granted" : "NOT granted")
+                + "; recognizer: "
+                + WakeWordService.describeEngineAvailability(this)
+                + "; listening now: " + SummonLog.isListening(this));
     }
 
     private void log(String message) {
