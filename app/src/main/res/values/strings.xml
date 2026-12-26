@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Nick Summon Test piece 3: when you tap the test button, this service watches only the Muse app for 10 seconds, taps Muse\'s voice-call button once, writes what it did in the app\'s log, and stops. It does nothing at any other time and never looks at other apps.</string>
+</resources>
