@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,8 +24,7 @@ import java.util.Locale;
  * events from the Muse app only (com.facebook.aura), and even
  * then it does nothing unless a trigger (OPEN VOICE button,
  * ears, or the Talk to Nick widget) has ARMED it for a short
- * window (10s, or 30s from the widget so an unlock can come
- * first; it never taps while the keyguard is locked). While
+ * window (10s, or 30s from the widget). While
  * armed it looks
  * for Muse's voice-call button in the window's node tree
  * (content description / text / view id), taps it once, logs
@@ -34,6 +34,18 @@ import java.util.Locale;
  * left that toggle on), logs that it was a fallback, and
  * disarms. On timeout it disarms and logs that too.
  *
+ * v1.4 locked assistant experiment: while the keyguard is
+ * locked it may search Muse's window (e.g. an assistant
+ * session sheet) and ACTION_CLICK only an exact, clickable
+ * "Start voice call" node. It NEVER makes a fallback/gesture
+ * tap while locked, and logs the clickable candidates it can
+ * see while locked so we learn what the sheet exposes. If
+ * still locked with nothing tapped ~10s after the knock, it
+ * logs that once and stays armed; if Louis then unlocks
+ * inside the window, it fires proven Route 5 once (no loop)
+ * and the normal unlocked search/fallback rules apply, with
+ * the fallback timer starting at unlock.
+ *
  * It never reads other apps, never types, never sends
  * anything anywhere. The log stays on the phone.
  */
@@ -41,6 +53,9 @@ public class NickTapService extends AccessibilityService {
 
     private static final long SEARCH_INTERVAL_MS = 700L;
     private static final long FALLBACK_AFTER_MS = 6000L;
+    private static final long LOCKED_NO_TAP_LOG_AFTER_MS = 10_000L;
+    private static final long POLL_ARMED_MS = 500L;
+    private static final long POLL_IDLE_MS = 2000L;
     private static final int MAX_NODES = 2500;
     private static final int MAX_CANDIDATES_LOGGED = 30;
 
@@ -74,6 +89,25 @@ public class NickTapService extends AccessibilityService {
     private boolean candidatesLogged = false;
     private boolean acted = false;
     private boolean lockedLogged = false;
+    // v1.4 locked-session state, reset for each new arm window.
+    private long sessionArmUntil = 0L;
+    private boolean wasLockedDuringArm = false;
+    private boolean lockedCandidatesLogged = false;
+    private boolean lockedNoMatchLogged = false;
+    private boolean lockedNoTapLogged = false;
+    private boolean lockedClickFailed = false;
+    private boolean lockedListeningLogged = false;
+    private boolean lockedRootLogged = false;
+    private boolean polling = false;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            long delay = handleArmedState(System.currentTimeMillis(), false)
+                    ? POLL_ARMED_MS : POLL_IDLE_MS;
+            handler.postDelayed(this, delay);
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -81,6 +115,13 @@ public class NickTapService extends AccessibilityService {
         SummonLog.log(this, "Piece 3 service connected (accessibility ON). "
                 + "It only watches Muse, and only taps while armed.");
         SummonLog.setStatus(this, "Piece 3: service ON, not armed.");
+        startPolling();
+    }
+
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        handler.postDelayed(poll, POLL_IDLE_MS);
     }
 
     @Override
@@ -93,44 +134,105 @@ public class NickTapService extends AccessibilityService {
         if (event == null) return;
         CharSequence pkg = event.getPackageName();
         if (pkg == null || !SummonLog.MUSE_PACKAGE.contentEquals(pkg)) return;
+        startPolling();
+        handleArmedState(System.currentTimeMillis(), true);
+    }
 
-        long now = System.currentTimeMillis();
+    /**
+     * Central armed-state machine, driven by Muse accessibility
+     * events and by a light poll (the poll is what notices the
+     * 10s locked no-tap point, an unlock with no Muse event,
+     * and timeout when no event ever arrives).
+     * Returns true while armed (poll faster).
+     */
+    private boolean handleArmedState(long now, boolean fromEvent) {
         long until = SummonLog.armedUntil(this);
-        if (until == 0L) return; // not armed: do nothing, ever
-        if (now > until) {
-            SummonLog.disarm(this);
-            SummonLog.setStatus(this, "Piece 3: TIMED OUT — no voice button tapped.");
-            SummonLog.log(this, "Piece 3 TIMED OUT: arm window passed, disarmed, nothing tapped.");
+        if (until == 0L) return false; // not armed: do nothing, ever
+        if (until != sessionArmUntil) {
+            // New arm window (or first sight of one): fresh session.
+            sessionArmUntil = until;
             resetSession();
-            return;
+            sessionArmUntil = until;
         }
-        if (acted) return;
-        // Widget taps can arm us while the phone is locked. Never
-        // search or tap behind/over the lock screen: wait (still
-        // armed) until Louis unlocks, then the normal search runs
-        // and its fallback timer starts from the unlock, not from
-        // behind the keyguard.
+        if (now > until) {
+            if (!acted) {
+                SummonLog.disarm(this);
+                SummonLog.setStatus(this, "Piece 3: TIMED OUT — no voice button tapped.");
+                SummonLog.log(this, "Piece 3 TIMED OUT: arm window passed, disarmed, nothing tapped.");
+            }
+            resetSession();
+            return false;
+        }
+        if (acted) return true;
+
         KeyguardManager keyguard = (KeyguardManager)
                 getSystemService(Context.KEYGUARD_SERVICE);
-        if (keyguard != null && keyguard.isKeyguardLocked()) {
+        boolean locked = keyguard != null && keyguard.isKeyguardLocked();
+        boolean assistantMode = SummonLog.ARM_MODE_ASSISTANT_LOCKED
+                .equals(SummonLog.armMode(this));
+
+        if (locked) {
+            wasLockedDuringArm = true;
             if (!lockedLogged) {
                 lockedLogged = true;
-                SummonLog.setStatus(this,
-                        "Piece 3: ARMED, waiting for unlock…");
-                SummonLog.log(this, "Piece 3: Muse event seen but keyguard "
-                        + "is locked. Waiting for unlock; nothing tapped.");
+                SummonLog.setStatus(this, assistantMode
+                        ? "Piece 3: ARMED, assistant knock sent, phone locked…"
+                        : "Piece 3: ARMED, waiting for unlock…");
+                SummonLog.log(this, assistantMode
+                        ? "Piece 3: phone locked, assistant-session mode. "
+                                + "Searching Muse's window over the lock "
+                                + "screen; only an exact \"Start voice "
+                                + "call\" ACTION_CLICK is allowed, never "
+                                + "a fallback gesture."
+                        : "Piece 3: Muse event seen but keyguard "
+                                + "is locked. Waiting for unlock; nothing tapped.");
             }
-            return;
+            long startedAt = SummonLog.armStartedAt(this);
+            if (assistantMode && !lockedNoTapLogged && startedAt > 0L
+                    && now - startedAt >= LOCKED_NO_TAP_LOG_AFTER_MS) {
+                lockedNoTapLogged = true;
+                SummonLog.log(this, "Piece 3: assistant route did not open "
+                        + "voice over the lock screen within "
+                        + (LOCKED_NO_TAP_LOG_AFTER_MS / 1000L)
+                        + "s (still locked, nothing tapped). Staying "
+                        + "armed: unlock inside the window and Route 5 "
+                        + "fires once so the proven chain completes.");
+                SummonLog.setStatus(this,
+                        "Piece 3: no voice over lock screen yet — unlock to finish, or wait for timeout.");
+            }
+            if (assistantMode && !lockedClickFailed
+                    && now - lastSearchAt >= SEARCH_INTERVAL_MS) {
+                lastSearchAt = now;
+                searchAndMaybeTap(now, true);
+            }
+            return true;
+        }
+
+        // Unlocked.
+        if (wasLockedDuringArm && assistantMode
+                && !SummonLog.isRoute5RefireDone(this)) {
+            SummonLog.setRoute5RefireDone(this);
+            // Fallback timer and candidate log restart from the
+            // unlocked Muse window, not the locked sheet.
+            armedSeenAt = 0L;
+            candidatesLogged = false;
+            lastSearchAt = 0L;
+            VoiceOpener.refireRoute5(this, "unlock after assistant knock");
         }
         if (armedSeenAt == 0L) {
+            // Only start the unlocked search clock once Muse's
+            // window is actually in front (event) or visible to
+            // the poll; otherwise fallback could fire blind.
+            if (!fromEvent && findMuseRoot(false) == null) return true;
             armedSeenAt = now;
             SummonLog.setStatus(this, "Piece 3: WAITING — Muse is open, looking for the voice button…");
             SummonLog.log(this, "Piece 3: Muse window seen while armed. Searching for voice button…");
             scheduleTimeoutCheck(until);
         }
-        if (now - lastSearchAt < SEARCH_INTERVAL_MS) return;
+        if (now - lastSearchAt < SEARCH_INTERVAL_MS) return true;
         lastSearchAt = now;
-        searchAndMaybeTap(now);
+        searchAndMaybeTap(now, false);
+        return true;
     }
 
     private void scheduleTimeoutCheck(final long until) {
@@ -153,18 +255,73 @@ public class NickTapService extends AccessibilityService {
         acted = false;
         lastSearchAt = 0L;
         lockedLogged = false;
+        sessionArmUntil = 0L;
+        wasLockedDuringArm = false;
+        lockedCandidatesLogged = false;
+        lockedNoMatchLogged = false;
+        lockedNoTapLogged = false;
+        lockedClickFailed = false;
+        lockedListeningLogged = false;
+        lockedRootLogged = false;
     }
 
-    private void searchAndMaybeTap(long now) {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) {
-            SummonLog.log(this, "Piece 3: Muse window has no readable node tree yet.");
-            maybeFallback(now, "no node tree");
-            return;
+    /**
+     * Muse's window root, preferring the interactive-windows
+     * list (an assistant sheet may not be the "active" window
+     * over the keyguard), falling back to the active window.
+     * Null if no Muse window is visible. Never returns another
+     * app's root for searching.
+     */
+    private AccessibilityNodeInfo findMuseRoot(boolean locked) {
+        // Unlocked: active window only (proven behaviour; never
+        // tap a Muse window that is not in front). Locked: the
+        // assistant sheet may not be "active" over the keyguard,
+        // so also scan the interactive-windows list.
+        if (locked) try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo window : windows) {
+                    if (window == null) continue;
+                    AccessibilityNodeInfo root = window.getRoot();
+                    if (root == null) continue;
+                    CharSequence pkg = root.getPackageName();
+                    if (pkg != null && SummonLog.MUSE_PACKAGE.contentEquals(pkg)) {
+                        return root;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall through to the active window.
         }
-        CharSequence rootPkg = root.getPackageName();
-        if (rootPkg == null || !SummonLog.MUSE_PACKAGE.contentEquals(rootPkg)) {
-            return; // some other window is in front; wait
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return null;
+        CharSequence pkg = root.getPackageName();
+        return (pkg != null && SummonLog.MUSE_PACKAGE.contentEquals(pkg))
+                ? root : null;
+    }
+
+    private String activeWindowPackage() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return "(none)";
+        return root.getPackageName().toString();
+    }
+
+    private void searchAndMaybeTap(long now, boolean locked) {
+        AccessibilityNodeInfo root = findMuseRoot(locked);
+        if (root == null) {
+            if (locked) {
+                if (!lockedRootLogged) {
+                    lockedRootLogged = true;
+                    SummonLog.log(this, "Piece 3 (locked): no Muse window "
+                            + "visible over the lock screen yet; active "
+                            + "window package is " + activeWindowPackage()
+                            + ". Nothing tapped.");
+                }
+            } else {
+                SummonLog.log(this, "Piece 3: Muse window has no readable node tree yet.");
+                maybeFallback(now, "no node tree");
+            }
+            return;
         }
 
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
@@ -173,7 +330,10 @@ public class NickTapService extends AccessibilityService {
         AccessibilityNodeInfo best = null;
         int bestScore = 0;
         String bestWhy = "";
+        String bestPhrase = "";
+        boolean bestClickable = false;
         List<String> candidates = new ArrayList<>();
+        boolean looksListening = false;
 
         for (AccessibilityNodeInfo node : nodes) {
             if (!node.isVisibleToUser()) continue;
@@ -184,6 +344,11 @@ public class NickTapService extends AccessibilityService {
                     .toLowerCase(Locale.US);
             boolean clickable = node.isClickable() || hasClickableAncestor(node);
 
+            if (haystack.contains("listening") || haystack.contains("speak now")
+                    || haystack.contains("ask nick") || haystack.contains("ask muse")
+                    || haystack.contains("tap to talk")) {
+                looksListening = true;
+            }
             if (clickable && (!desc.isEmpty() || !text.isEmpty())) {
                 Rect b = new Rect();
                 node.getBoundsInScreen(b);
@@ -197,6 +362,8 @@ public class NickTapService extends AccessibilityService {
                     if (score > bestScore) {
                         bestScore = score;
                         best = node;
+                        bestPhrase = match[0];
+                        bestClickable = clickable;
                         bestWhy = "matched \"" + match[0] + "\" in desc=\"" + desc
                                 + "\" text=\"" + text + "\" id=\"" + viewId
                                 + "\" clickable=" + clickable;
@@ -206,9 +373,12 @@ public class NickTapService extends AccessibilityService {
             }
         }
 
-        if (!candidatesLogged && !candidates.isEmpty()) {
-            candidatesLogged = true;
-            StringBuilder sb = new StringBuilder("Piece 3: clickable things in Muse window (first look):");
+        boolean firstLook = locked ? !lockedCandidatesLogged : !candidatesLogged;
+        if (firstLook && !candidates.isEmpty()) {
+            if (locked) lockedCandidatesLogged = true; else candidatesLogged = true;
+            StringBuilder sb = new StringBuilder(locked
+                    ? "Piece 3 (locked): clickable things in Muse window over lock screen (first look):"
+                    : "Piece 3: clickable things in Muse window (first look):");
             int shown = Math.min(candidates.size(), MAX_CANDIDATES_LOGGED);
             for (int i = 0; i < shown; i++) {
                 sb.append("\n  • ").append(candidates.get(i));
@@ -217,6 +387,37 @@ public class NickTapService extends AccessibilityService {
                 sb.append("\n  • …and ").append(candidates.size() - shown).append(" more");
             }
             SummonLog.log(this, sb.toString());
+        }
+        if (locked && looksListening && !lockedListeningLogged) {
+            lockedListeningLogged = true;
+            SummonLog.log(this, "Piece 3 (locked): Muse sheet labels suggest "
+                    + "it may already be listening/ready to talk over the "
+                    + "lock screen (no button tap needed for that). "
+                    + "Logged only; nothing tapped for this.");
+        }
+
+        if (locked) {
+            // Locked rule: exact phrase, clickable, ACTION_CLICK
+            // only. No gesture, no fallback, no weaker matches.
+            if (best != null && "start voice call".equals(bestPhrase)
+                    && bestClickable && bestScore >= 100) {
+                Rect bounds = new Rect();
+                best.getBoundsInScreen(bounds);
+                SummonLog.log(this, "Piece 3 (locked): exact voice button "
+                        + "candidate " + bestWhy + " bounds=" + bounds
+                        + " score=" + bestScore
+                        + ". Trying ACTION_CLICK over the lock screen.");
+                tapNodeLocked(best, bounds);
+            } else if (!lockedNoMatchLogged) {
+                lockedNoMatchLogged = true;
+                SummonLog.log(this, "Piece 3 (locked): no exact clickable "
+                        + "\"Start voice call\" node yet (" + nodes.size()
+                        + " nodes, " + candidates.size() + " clickable"
+                        + (best == null ? "" : ", best weaker match score="
+                                + bestScore + " phrase=\"" + bestPhrase + "\"")
+                        + "). Nothing tapped while locked; still watching.");
+            }
+            return;
         }
 
         if (best != null && bestScore >= 45) {
@@ -231,6 +432,30 @@ public class NickTapService extends AccessibilityService {
         SummonLog.log(this, "Piece 3: no voice-button match yet ("
                 + nodes.size() + " nodes, " + candidates.size() + " clickable).");
         maybeFallback(now, "no node matched");
+    }
+
+    /** Locked tap: ACTION_CLICK on the exact node only. */
+    private void tapNodeLocked(AccessibilityNodeInfo node, Rect bounds) {
+        AccessibilityNodeInfo target = node;
+        while (target != null && !target.isClickable()) {
+            target = target.getParent();
+        }
+        boolean clicked = target != null
+                && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (clicked) {
+            acted = true;
+            finishTap("Piece 3 TAPPED via ACTION_CLICK on exact node at "
+                    + bounds + " WHILE LOCKED. Voice call should be "
+                    + "starting over the lock screen.");
+        } else {
+            lockedClickFailed = true;
+            SummonLog.log(this, "Piece 3 (locked): ACTION_CLICK on exact "
+                    + "node returned false. No gesture/fallback while "
+                    + "locked; staying armed so an unlock can finish "
+                    + "the chain via Route 5.");
+            SummonLog.setStatus(this,
+                    "Piece 3: locked tap refused — unlock to finish, or wait for timeout.");
+        }
     }
 
     private void tapNode(AccessibilityNodeInfo node, Rect bounds) {
@@ -359,6 +584,8 @@ public class NickTapService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(android.content.Intent intent) {
+        handler.removeCallbacks(poll);
+        polling = false;
         SummonLog.log(this, "Piece 3 service turned OFF.");
         SummonLog.setStatus(this, "Piece 3: service OFF.");
         return super.onUnbind(intent);

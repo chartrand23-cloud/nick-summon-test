@@ -28,7 +28,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Nick Summon Test v1.3
+ * Nick Summon Test v1.4
  *
  * v1.0 proved (Louis's Galaxy, 2026-12-25): Route 5
  * (ACTION_ASSIST aimed at the default assistant package,
@@ -48,13 +48,22 @@ import java.util.List;
  * a worry, so he pivoted — "just a lockscreen button so when
  * i press it i can talk to you while locked."
  *
- * v1.3 makes that the main route: the "Talk to Nick" widget
+ * v1.3 made that the main route: the "Talk to Nick" widget
  * (home screen, lock screen via Good Lock/LockStar) taps via
- * broadcast PendingIntent into TalkWidgetReceiver, which runs
- * the VoiceOpener chain armed for 30s so it survives an
- * unlock demand. Whether Muse opens over the lock screen is
- * the open test question. Ears remain, optional and off by
- * default, for a plugged-in shelf phone.
+ * broadcast PendingIntent into TalkWidgetReceiver. Proven
+ * v1.3.2: locked tap -> Muse held behind keyguard -> Louis
+ * unlocks -> exact "Start voice call" node tapped -> call.
+ * Louis: "if i gotta unlock the screen anyway then whats
+ * the point" — he chose the assistant-session route.
+ *
+ * v1.4: locked widget tap knocks on Muse as default
+ * assistant (un-aimed ACTION_ASSIST) instead of opening its
+ * app; an assistant sheet may show over the lock screen.
+ * While locked only an exact "Start voice call" ACTION_CLICK
+ * is allowed, never a fallback gesture. If voice does not
+ * open locked and Louis unlocks within 30s, Route 5 refires
+ * once. Unlocked taps keep the proven chain. Ears remain
+ * optional/off.
  *
  * The six-route test from v1.0 is unchanged below the piece 3
  * controls. Gemini's hub review fixes are in: insets guarded
@@ -123,7 +132,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("Nick Summon Test v1.3.2 — widget + finger");
+        title.setText("Nick Summon Test v1.4 — assistant knock");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         root.addView(title);
@@ -151,21 +160,24 @@ public class MainActivity extends Activity {
         widgetHow.setTextColor(Color.rgb(207, 216, 240));
         widgetHow.setTextSize(17);
         widgetHow.setPadding(0, dp(8), 0, dp(4));
-        widgetHow.setText("Main route (v1.3): the Talk to Nick widget.\n"
+        widgetHow.setText("Main route: the Talk to Nick widget.\n"
                 + "Add it like any widget: long-press the home screen > "
                 + "Widgets > Nick Summon Test > Talk to Nick. For the "
                 + "lock screen, use Good Lock > LockStar and add the "
                 + "same widget there (same as the Direct Remote voice "
-                + "widget). One tap on it does what the orange button "
-                + "does: opens Muse and auto-taps voice. No screen of "
-                + "this app appears.\n"
-                + "Honest unknown: whether Muse opens over the lock "
-                + "screen or Android demands unlock first. The widget "
-                + "arms the tap service for 30 seconds, so if unlock "
-                + "is demanded, unlock and the call should start by "
-                + "itself. Nothing taps while the phone is locked. "
-                + "The log below records each widget tap, the lock "
-                + "state, and what happened.");
+                + "widget). No screen of this app appears.\n"
+                + "Unlocked tap: proven chain — opens Muse, auto-taps "
+                + "voice.\n"
+                + "Locked tap (v1.4 experiment): knocks on Muse as "
+                + "the default assistant instead of opening its app, "
+                + "because an assistant sheet may show over the lock "
+                + "screen. Honest unknown: whether it appears, "
+                + "listens, or talks without unlock, or still demands "
+                + "unlock. While locked, only an exact \"Start voice "
+                + "call\" button may be tapped — never a fallback "
+                + "guess-tap. If nothing opens voice locked, unlock "
+                + "within 30 seconds and the proven chain finishes "
+                + "by itself. The log below records everything.");
         root.addView(widgetHow);
 
 
@@ -375,7 +387,7 @@ public class MainActivity extends Activity {
 
         SharedPreferences prefs = SummonLog.prefs(this);
         nextRoute = prefs.getInt(SummonLog.KEY_ROUTE, 0);
-        log("App opened (v1.3.2).");
+        log("App opened (v1.4).");
         logDeviceInfo();
         updateButton();
         updateFallbackUi();

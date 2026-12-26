@@ -7,24 +7,27 @@ import android.content.Intent;
 
 /**
  * Receives the "Talk to Nick" widget tap (broadcast
- * PendingIntent — see TalkWidgetProvider for why) and runs
- * the proven VoiceOpener chain: arm NickTapService, fire
- * Route 5 so Muse opens, tap service presses voice.
+ * PendingIntent — see TalkWidgetProvider for why).
  *
- * Lock-screen honesty: we do not bypass the lock screen and
- * cannot promise Muse opens over it. Two cases:
- *  - Muse (as default assistant) may appear over the keyguard,
- *    or Android may hold it behind the lock screen until Louis
- *    unlocks. Either way the tap service is armed for a longer
- *    30-second window on widget taps, so if unlock is demanded
- *    the chain still completes right after unlock: Muse comes
- *    to the front, the still-armed service sees its window and
- *    taps voice. No re-fire loop needed, and the service
- *    refuses to tap anything while the keyguard is locked.
- *  - If Android blocks the background activity launch
- *    outright, startActivity fails silently (no exception);
- *    the log says the launch was handed over, and the absence
- *    of any "Muse window seen" line after that is the tell.
+ * Unlocked: proven VoiceOpener Route 5 chain, unchanged.
+ *
+ * Locked (v1.4 experiment): knock on Muse as the default
+ * assistant (un-aimed ACTION_ASSIST) instead of opening its
+ * app activity, because an assistant session/sheet may show
+ * over the lock screen where an app window is held behind
+ * the keyguard (proven v1.3.2 behaviour). Louis's verdict on
+ * that: "if i gotta unlock the screen anyway then whats the
+ * point" — he chose to try this route. Honest unknown:
+ * whether Muse's session appears/listens/talks while locked
+ * or still demands unlock. We do not bypass lock security.
+ * While locked the tap service may ACTION_CLICK only an
+ * exact "Start voice call" node, never a fallback gesture.
+ * If voice does not open over the lock screen and Louis
+ * unlocks inside the 30s arm window, the tap service fires
+ * proven Route 5 once so the chain still completes.
+ * If Android blocks the background launch outright,
+ * startActivity fails silently; absence of any Muse-window
+ * log line after the knock is the tell.
  *
  * Every step is logged on-phone: widget tap, keyguard state,
  * opener result.
@@ -47,20 +50,31 @@ public class TalkWidgetReceiver extends BroadcastReceiver {
         SummonLog.log(context, "--- Talk to Nick widget tapped ---");
         SummonLog.log(context, "Keyguard locked: " + locked
                 + " (device locked: " + deviceLocked + ").");
+        boolean opened;
         if (locked) {
-            SummonLog.log(context, "Phone is locked. Arming for 30s and "
-                    + "opening Muse anyway: if Android demands unlock, "
-                    + "unlock and the chain should finish by itself. "
-                    + "Nothing taps while the lock screen is up.");
+            SummonLog.log(context, "Phone is locked. v1.4: arming for 30s "
+                    + "and knocking on the default assistant "
+                    + "(un-aimed ACTION_ASSIST) instead of opening "
+                    + "Muse's app. Touch nothing: note whether a "
+                    + "sheet appears, whether it listens, and "
+                    + "whether Nick talks without unlock.");
+            opened = VoiceOpener.openVoiceAssistantLocked(
+                    context, "Talk to Nick widget", WIDGET_ARM_WINDOW_MS);
+        } else {
+            opened = VoiceOpener.openVoice(
+                    context, "Talk to Nick widget", WIDGET_ARM_WINDOW_MS);
         }
-        boolean opened = VoiceOpener.openVoice(
-                context, "Talk to Nick widget", WIDGET_ARM_WINDOW_MS);
         SummonLog.log(context, "Widget opener result: "
                 + (opened
-                        ? "Muse launch handed to Android. If Muse does "
-                                + "not appear and no \"Muse window seen\" "
-                                + "line follows, Android blocked the "
-                                + "background launch."
+                        ? (locked
+                                ? "assistant knock handed to Android. If no "
+                                        + "Muse session/window line follows, "
+                                        + "Android/Muse did not show a sheet "
+                                        + "over the lock screen."
+                                : "Muse launch handed to Android. If Muse does "
+                                        + "not appear and no \"Muse window seen\" "
+                                        + "line follows, Android blocked the "
+                                        + "background launch.")
                         : "opener refused (see line above)."));
     }
 }

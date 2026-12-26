@@ -23,6 +23,11 @@ final class SummonLog {
     static final String KEY_ROUTE = "route";
     static final String KEY_STATUS = "piece3_status";
     static final String KEY_ARMED_UNTIL = "piece3_armed_until";
+    static final String KEY_ARM_MODE = "piece3_arm_mode";
+    static final String KEY_ARM_STARTED_AT = "piece3_arm_started_at";
+    static final String KEY_ROUTE5_REFIRE_DONE = "piece3_route5_refire_done";
+    static final String ARM_MODE_ROUTE5 = "route5";
+    static final String ARM_MODE_ASSISTANT_LOCKED = "assistant_locked";
     static final String KEY_FALLBACK_ON = "piece3_fallback_on";
     static final String KEY_FALLBACK_X = "piece3_fallback_x_pct";
     static final String KEY_FALLBACK_Y = "piece3_fallback_y_pct";
@@ -68,11 +73,41 @@ final class SummonLog {
     }
 
     static void arm(Context context, long untilEpochMs) {
-        prefs(context).edit().putLong(KEY_ARMED_UNTIL, untilEpochMs).apply();
+        arm(context, untilEpochMs, ARM_MODE_ROUTE5);
+    }
+
+    static void arm(Context context, long untilEpochMs, String mode) {
+        prefs(context).edit()
+                .putLong(KEY_ARMED_UNTIL, untilEpochMs)
+                .putString(KEY_ARM_MODE, mode)
+                .putLong(KEY_ARM_STARTED_AT, System.currentTimeMillis())
+                .putBoolean(KEY_ROUTE5_REFIRE_DONE, false)
+                .apply();
     }
 
     static void disarm(Context context) {
-        prefs(context).edit().putLong(KEY_ARMED_UNTIL, 0L).apply();
+        prefs(context).edit()
+                .putLong(KEY_ARMED_UNTIL, 0L)
+                .remove(KEY_ARM_MODE)
+                .remove(KEY_ARM_STARTED_AT)
+                .putBoolean(KEY_ROUTE5_REFIRE_DONE, false)
+                .apply();
+    }
+
+    static String armMode(Context context) {
+        return prefs(context).getString(KEY_ARM_MODE, ARM_MODE_ROUTE5);
+    }
+
+    static long armStartedAt(Context context) {
+        return prefs(context).getLong(KEY_ARM_STARTED_AT, 0L);
+    }
+
+    static boolean isRoute5RefireDone(Context context) {
+        return prefs(context).getBoolean(KEY_ROUTE5_REFIRE_DONE, false);
+    }
+
+    static void setRoute5RefireDone(Context context) {
+        prefs(context).edit().putBoolean(KEY_ROUTE5_REFIRE_DONE, true).apply();
     }
 
     static long armedUntil(Context context) {
