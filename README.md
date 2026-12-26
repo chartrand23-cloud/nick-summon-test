@@ -4,6 +4,11 @@ Tiny test app for Louis's hands-free Nick project: can a normal
 app summon the phone's default assistant (Muse / Nick) and get
 all the way into a live voice call with no hands?
 
+Signing: from v1.3.1 every build uses the fixed committed test
+key (`nick-test.keystore`, test-only, never a store key) so new
+builds install over old ones. Builds before that each had a
+fresh runner debug key, forcing an uninstall every time.
+
 ## v1.0 result (Galaxy S25 FE, 2026-12-25)
 
 Route 5 — `ACTION_ASSIST` aimed at the default assistant package
