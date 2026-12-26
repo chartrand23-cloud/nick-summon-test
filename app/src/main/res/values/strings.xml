@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">Nick Summon Test piece 3: when you tap the test button, this service watches only the Muse app for 10 seconds, taps Muse\'s voice-call button once, writes what it did in the app\'s log, and stops. It does nothing at any other time and never looks at other apps.</string>
+    <string name="accessibility_description">Nick Summon Test piece 3: when you tap OPEN VOICE or the Talk to Nick widget, this service watches only the Muse app for a short armed window, taps Muse\'s voice-call button once, writes what it did in the app\'s log, and stops. It never taps while the phone is locked, does nothing at any other time, and never looks at other apps.</string>
+    <string name="widget_talk_description">One tap opens Muse and starts a voice call with Nick. Works on the home screen, and on the lock screen through Good Lock / LockStar.</string>
 </resources>
