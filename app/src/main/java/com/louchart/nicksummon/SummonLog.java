@@ -1,0 +1,80 @@
+package com.louchart.nicksummon;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Shared state between MainActivity and NickTapService.
+ *
+ * Both run in the same process, but the accessibility service
+ * acts while Muse is in front and this app is backgrounded,
+ * so the log, the armed deadline, and the status line live in
+ * SharedPreferences where either side can read/write them.
+ * Nothing here leaves the phone.
+ */
+final class SummonLog {
+
+    static final String PREFS = "nick_summon";
+    static final String KEY_LOG = "log";
+    static final String KEY_ROUTE = "route";
+    static final String KEY_STATUS = "piece3_status";
+    static final String KEY_ARMED_UNTIL = "piece3_armed_until";
+    static final String KEY_FALLBACK_ON = "piece3_fallback_on";
+    static final String KEY_FALLBACK_X = "piece3_fallback_x_pct";
+    static final String KEY_FALLBACK_Y = "piece3_fallback_y_pct";
+    static final String KEY_AWAITING_RETURN = "awaiting_return";
+
+    /** Package of the Muse app — the only app the tap service watches. */
+    static final String MUSE_PACKAGE = "com.facebook.aura";
+
+    private static final int MAX_LOG_CHARS = 24000;
+
+    private SummonLog() {
+    }
+
+    static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    static synchronized void log(Context context, String message) {
+        SharedPreferences prefs = prefs(context);
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String updated = prefs.getString(KEY_LOG, "") + time + "  " + message + "\n";
+        if (updated.length() > MAX_LOG_CHARS) {
+            updated = updated.substring(updated.length() - MAX_LOG_CHARS);
+        }
+        prefs.edit().putString(KEY_LOG, updated).apply();
+    }
+
+    static String readLog(Context context) {
+        return prefs(context).getString(KEY_LOG, "");
+    }
+
+    static void setStatus(Context context, String status) {
+        prefs(context).edit().putString(KEY_STATUS, status).apply();
+    }
+
+    static String getStatus(Context context) {
+        return prefs(context).getString(KEY_STATUS, "Piece 3: not armed.");
+    }
+
+    static void arm(Context context, long untilEpochMs) {
+        prefs(context).edit().putLong(KEY_ARMED_UNTIL, untilEpochMs).apply();
+    }
+
+    static void disarm(Context context) {
+        prefs(context).edit().putLong(KEY_ARMED_UNTIL, 0L).apply();
+    }
+
+    static long armedUntil(Context context) {
+        return prefs(context).getLong(KEY_ARMED_UNTIL, 0L);
+    }
+
+    static boolean isArmed(Context context) {
+        return armedUntil(context) > System.currentTimeMillis();
+    }
+}
