@@ -9,10 +9,12 @@ import android.text.TextUtils;
 
 /**
  * The proven piece-3 chain, shared by the OPEN VOICE button
- * (MainActivity) and the wake-word ears (WakeWordService):
- * arm NickTapService for 10 seconds, fire Route 5
- * (ACTION_ASSIST aimed at the default assistant package) so
- * Muse opens, and let the tap service press the voice button.
+ * (MainActivity), the wake-word ears (WakeWordService), and
+ * the "Talk to Nick" widget (TalkWidgetReceiver): arm
+ * NickTapService, fire Route 5 (ACTION_ASSIST aimed at the
+ * default assistant package) so Muse opens, and let the tap
+ * service press the voice button. The widget arms for longer
+ * (30s) so the chain survives an unlock demand first.
  *
  * Proven on Louis's Galaxy S25 FE, 2026-12-25: one trigger,
  * Muse opened, voice call started, no further touch.
@@ -29,6 +31,10 @@ final class VoiceOpener {
      * Every step and failure is written to the shared log.
      */
     static boolean openVoice(Context context, String source) {
+        return openVoice(context, source, ARM_WINDOW_MS);
+    }
+
+    static boolean openVoice(Context context, String source, long armWindowMs) {
         if (!isTapServiceEnabled(context)) {
             SummonLog.setStatus(context,
                     "Piece 3: service is OFF — turn it on in Accessibility Settings first.");
@@ -44,13 +50,13 @@ final class VoiceOpener {
                     + "default assistant?");
             return false;
         }
-        SummonLog.arm(context, System.currentTimeMillis() + ARM_WINDOW_MS);
+        SummonLog.arm(context, System.currentTimeMillis() + armWindowMs);
         SummonLog.setStatus(context, "Piece 3: ARMED — opening Muse…");
         SummonLog.prefs(context).edit()
                 .putBoolean(SummonLog.KEY_AWAITING_RETURN, true).apply();
         SummonLog.log(context, "--- Open voice (" + source + ") ---");
-        SummonLog.log(context, "Armed for 10s. Firing Route 5 (ACTION_ASSIST -> "
-                + pkg + ").");
+        SummonLog.log(context, "Armed for " + (armWindowMs / 1000L)
+                + "s. Firing Route 5 (ACTION_ASSIST -> " + pkg + ").");
         Intent intent = new Intent(Intent.ACTION_ASSIST).setPackage(pkg);
         // Needed when fired from WakeWordService (no activity context);
         // harmless when fired from MainActivity.

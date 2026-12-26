@@ -2,6 +2,8 @@ package com.louchart.nicksummon;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.content.Context;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -26,7 +28,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * Nick Summon Test v1.2
+ * Nick Summon Test v1.3
  *
  * v1.0 proved (Louis's Galaxy, 2026-12-25): Route 5
  * (ACTION_ASSIST aimed at the default assistant package,
@@ -40,14 +42,19 @@ import java.util.List;
  * Muse's voice-call button once. Voice call started with no
  * further touch. That chain now lives in VoiceOpener.
  *
- * v1.2 adds "piece 4", the ears: START LISTENING runs
- * WakeWordService, which listens for "Hey Nick" in a
- * SpeechRecognizer restart loop and runs the same VoiceOpener
- * chain when it hears it. Goal: no hands at all — say the
- * words, Nick talks. Limits are stated plainly in the app
- * text and WakeWordService: restart gaps can miss the phrase,
- * the default engine sends audio to Google's service,
- * beeps/mic indicator may show, battery drains.
+ * v1.2 added "piece 4", the ears: START LISTENING runs
+ * WakeWordService listening for "Hey Nick". Louis tested it
+ * 2026-12-25: recognizer beeping annoyed him and battery was
+ * a worry, so he pivoted — "just a lockscreen button so when
+ * i press it i can talk to you while locked."
+ *
+ * v1.3 makes that the main route: the "Talk to Nick" widget
+ * (home screen, lock screen via Good Lock/LockStar) taps via
+ * broadcast PendingIntent into TalkWidgetReceiver, which runs
+ * the VoiceOpener chain armed for 30s so it survives an
+ * unlock demand. Whether Muse opens over the lock screen is
+ * the open test question. Ears remain, optional and off by
+ * default, for a plugged-in shelf phone.
  *
  * The six-route test from v1.0 is unchanged below the piece 3
  * controls. Gemini's hub review fixes are in: insets guarded
@@ -116,7 +123,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText("Nick Summon Test v1.2 — ears + finger");
+        title.setText("Nick Summon Test v1.3 — widget + finger");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         root.addView(title);
@@ -140,82 +147,27 @@ public class MainActivity extends Activity {
         piece3.setOnClickListener(v -> runPiece3());
         root.addView(piece3);
 
-        wakeStatusView = new TextView(this);
-        wakeStatusView.setTextColor(Color.rgb(140, 255, 170));
-        wakeStatusView.setTextSize(24);
-        wakeStatusView.setPadding(0, dp(8), 0, dp(2));
-        root.addView(wakeStatusView);
+        TextView widgetHow = new TextView(this);
+        widgetHow.setTextColor(Color.rgb(207, 216, 240));
+        widgetHow.setTextSize(17);
+        widgetHow.setPadding(0, dp(8), 0, dp(4));
+        widgetHow.setText("Main route (v1.3): the Talk to Nick widget.\n"
+                + "Add it like any widget: long-press the home screen > "
+                + "Widgets > Nick Summon Test > Talk to Nick. For the "
+                + "lock screen, use Good Lock > LockStar and add the "
+                + "same widget there (same as the Direct Remote voice "
+                + "widget). One tap on it does what the orange button "
+                + "does: opens Muse and auto-taps voice. No screen of "
+                + "this app appears.\n"
+                + "Honest unknown: whether Muse opens over the lock "
+                + "screen or Android demands unlock first. The widget "
+                + "arms the tap service for 30 seconds, so if unlock "
+                + "is demanded, unlock and the call should start by "
+                + "itself. Nothing taps while the phone is locked. "
+                + "The log below records each widget tap, the lock "
+                + "state, and what happened.");
+        root.addView(widgetHow);
 
-        lastHeardView = new TextView(this);
-        lastHeardView.setTextColor(Color.WHITE);
-        lastHeardView.setTextSize(18);
-        lastHeardView.setPadding(0, 0, 0, dp(4));
-        root.addView(lastHeardView);
-
-        listenButton = new Button(this);
-        listenButton.setTextSize(26);
-        listenButton.setTextColor(Color.WHITE);
-        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(150));
-        lb.topMargin = dp(4);
-        lb.bottomMargin = dp(8);
-        listenButton.setLayoutParams(lb);
-        listenButton.setOnClickListener(v -> toggleListening());
-        root.addView(listenButton);
-
-        LinearLayout earsRow = new LinearLayout(this);
-        earsRow.setOrientation(LinearLayout.HORIZONTAL);
-        wakeLockToggle = new Button(this);
-        wakeLockToggle.setTextSize(15);
-        wakeLockToggle.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        wakeLockToggle.setOnClickListener(v -> {
-            boolean now = !SummonLog.prefs(this)
-                    .getBoolean(SummonLog.KEY_WAKELOCK_ON, true);
-            SummonLog.prefs(this).edit()
-                    .putBoolean(SummonLog.KEY_WAKELOCK_ON, now).apply();
-            updateEarsToggles();
-            log("Ears wake lock is now " + (now ? "ON" : "OFF")
-                    + " (takes effect next START LISTENING).");
-        });
-        earsRow.addView(wakeLockToggle);
-        onDeviceToggle = new Button(this);
-        onDeviceToggle.setTextSize(15);
-        onDeviceToggle.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        onDeviceToggle.setOnClickListener(v -> {
-            boolean now = !SummonLog.prefs(this)
-                    .getBoolean(SummonLog.KEY_ONDEVICE_ON, true);
-            SummonLog.prefs(this).edit()
-                    .putBoolean(SummonLog.KEY_ONDEVICE_ON, now).apply();
-            updateEarsToggles();
-            log("Ears on-device preference is now " + (now ? "ON" : "OFF")
-                    + " (takes effect next START LISTENING).");
-        });
-        earsRow.addView(onDeviceToggle);
-        root.addView(earsRow);
-
-        TextView earsHow = new TextView(this);
-        earsHow.setTextColor(Color.rgb(207, 216, 240));
-        earsHow.setTextSize(16);
-        earsHow.setPadding(0, dp(8), 0, dp(4));
-        earsHow.setText("How the ears work, plainly:\n"
-                + "Tap START LISTENING and say \"Hey Nick\". The phone "
-                + "listens in short sessions, restarted in a loop. When "
-                + "it hears the words it does exactly what the orange "
-                + "button does: opens Muse and auto-taps voice.\n"
-                + "Honest limits: the gaps between sessions can miss a "
-                + "\"Hey Nick\" — say it again. If the log says the "
-                + "default engine is active, audio goes to Google's "
-                + "speech service; the on-device engine (Android 12+, "
-                + "if this phone offers it) keeps audio on the phone. "
-                + "You may hear small beeps and see the mic dot. "
-                + "Listening drains battery — keep a shelf phone "
-                + "plugged in. After a trigger the ears pause during "
-                + "the call and resume when it ends. Heard phrases go "
-                + "in the log below, on this phone only. STOP any time "
-                + "with the big button or the notification.");
-        root.addView(earsHow);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -287,6 +239,91 @@ public class MainActivity extends Activity {
                 + "Settings screen.");
         root.addView(how);
 
+        TextView earsHeader = new TextView(this);
+        earsHeader.setTextColor(Color.WHITE);
+        earsHeader.setTextSize(19);
+        earsHeader.setPadding(0, dp(14), 0, dp(2));
+        earsHeader.setText("Optional ears (off unless you start them)");
+        root.addView(earsHeader);
+
+        wakeStatusView = new TextView(this);
+        wakeStatusView.setTextColor(Color.rgb(140, 255, 170));
+        wakeStatusView.setTextSize(24);
+        wakeStatusView.setPadding(0, dp(8), 0, dp(2));
+        root.addView(wakeStatusView);
+
+        lastHeardView = new TextView(this);
+        lastHeardView.setTextColor(Color.WHITE);
+        lastHeardView.setTextSize(18);
+        lastHeardView.setPadding(0, 0, 0, dp(4));
+        root.addView(lastHeardView);
+
+        listenButton = new Button(this);
+        listenButton.setTextSize(26);
+        listenButton.setTextColor(Color.WHITE);
+        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(150));
+        lb.topMargin = dp(4);
+        lb.bottomMargin = dp(8);
+        listenButton.setLayoutParams(lb);
+        listenButton.setOnClickListener(v -> toggleListening());
+        root.addView(listenButton);
+
+        LinearLayout earsRow = new LinearLayout(this);
+        earsRow.setOrientation(LinearLayout.HORIZONTAL);
+        wakeLockToggle = new Button(this);
+        wakeLockToggle.setTextSize(15);
+        wakeLockToggle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        wakeLockToggle.setOnClickListener(v -> {
+            boolean now = !SummonLog.prefs(this)
+                    .getBoolean(SummonLog.KEY_WAKELOCK_ON, true);
+            SummonLog.prefs(this).edit()
+                    .putBoolean(SummonLog.KEY_WAKELOCK_ON, now).apply();
+            updateEarsToggles();
+            log("Ears wake lock is now " + (now ? "ON" : "OFF")
+                    + " (takes effect next START LISTENING).");
+        });
+        earsRow.addView(wakeLockToggle);
+        onDeviceToggle = new Button(this);
+        onDeviceToggle.setTextSize(15);
+        onDeviceToggle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        onDeviceToggle.setOnClickListener(v -> {
+            boolean now = !SummonLog.prefs(this)
+                    .getBoolean(SummonLog.KEY_ONDEVICE_ON, true);
+            SummonLog.prefs(this).edit()
+                    .putBoolean(SummonLog.KEY_ONDEVICE_ON, now).apply();
+            updateEarsToggles();
+            log("Ears on-device preference is now " + (now ? "ON" : "OFF")
+                    + " (takes effect next START LISTENING).");
+        });
+        earsRow.addView(onDeviceToggle);
+        root.addView(earsRow);
+
+        TextView earsHow = new TextView(this);
+        earsHow.setTextColor(Color.rgb(207, 216, 240));
+        earsHow.setTextSize(16);
+        earsHow.setPadding(0, dp(8), 0, dp(4));
+        earsHow.setText("Optional, and off by default. Louis tested these on 2026-12-25: the beeping was annoying and battery was a worry, so the widget above is the main route now. The ears stay for a plugged-in shelf phone that can live with them; they never start on their own.\n"
+                + "How the ears work, plainly:\n"
+                + "Tap START LISTENING and say \"Hey Nick\". The phone "
+                + "listens in short sessions, restarted in a loop. When "
+                + "it hears the words it does exactly what the orange "
+                + "button does: opens Muse and auto-taps voice.\n"
+                + "Honest limits: the gaps between sessions can miss a "
+                + "\"Hey Nick\" — say it again. If the log says the "
+                + "default engine is active, audio goes to Google's "
+                + "speech service; the on-device engine (Android 12+, "
+                + "if this phone offers it) keeps audio on the phone. "
+                + "You may hear small beeps and see the mic dot. "
+                + "Listening drains battery — keep a shelf phone "
+                + "plugged in. After a trigger the ears pause during "
+                + "the call and resume when it ends. Heard phrases go "
+                + "in the log below, on this phone only. STOP any time "
+                + "with the big button or the notification.");
+        root.addView(earsHow);
+
         summonButton = new Button(this);
         summonButton.setTextSize(24);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
@@ -329,7 +366,7 @@ public class MainActivity extends Activity {
 
         SharedPreferences prefs = SummonLog.prefs(this);
         nextRoute = prefs.getInt(SummonLog.KEY_ROUTE, 0);
-        log("App opened (v1.2).");
+        log("App opened (v1.3).");
         logDeviceInfo();
         updateButton();
         updateFallbackUi();
@@ -417,7 +454,7 @@ public class MainActivity extends Activity {
         boolean listening = SummonLog.isListening(this);
         String label = listening
                 ? "STOP LISTENING"
-                : "START LISTENING\nfor \"Hey Nick\"";
+                : "START LISTENING (optional ears)\nfor \"Hey Nick\"";
         if (!label.contentEquals(listenButton.getText())) {
             listenButton.setText(label);
             listenButton.setBackgroundColor(listening
@@ -618,6 +655,11 @@ public class MainActivity extends Activity {
         log("Piece 3 tap service: " + (VoiceOpener.isTapServiceEnabled(this) ? "ON" : "OFF")
                 + " (Settings > Accessibility > Installed apps > Nick Summon Test)");
         log("Note: showSession() is assistant-only; not available to this app.");
+        KeyguardManager keyguard = (KeyguardManager)
+                getSystemService(Context.KEYGUARD_SERVICE);
+        log("Keyguard locked right now: "
+                + (keyguard != null && keyguard.isKeyguardLocked())
+                + " (widget taps log their own lock state).");
         log("Ears: microphone permission "
                 + (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         == PackageManager.PERMISSION_GRANTED

@@ -2,6 +2,8 @@ package com.louchart.nicksummon;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.app.KeyguardManager;
+import android.content.Context;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Handler;
@@ -19,8 +21,11 @@ import java.util.Locale;
  * An accessibility service Louis turns on himself in Settings.
  * It is restricted (in accessibility_service_config.xml) to
  * events from the Muse app only (com.facebook.aura), and even
- * then it does nothing unless the test button in MainActivity
- * has ARMED it for a 10-second window. While armed it looks
+ * then it does nothing unless a trigger (OPEN VOICE button,
+ * ears, or the Talk to Nick widget) has ARMED it for a short
+ * window (10s, or 30s from the widget so an unlock can come
+ * first; it never taps while the keyguard is locked). While
+ * armed it looks
  * for Muse's voice-call button in the window's node tree
  * (content description / text / view id), taps it once, logs
  * exactly what it found and tapped, and disarms. If no node
@@ -68,6 +73,7 @@ public class NickTapService extends AccessibilityService {
     private long armedSeenAt = 0L;
     private boolean candidatesLogged = false;
     private boolean acted = false;
+    private boolean lockedLogged = false;
 
     @Override
     protected void onServiceConnected() {
@@ -94,11 +100,28 @@ public class NickTapService extends AccessibilityService {
         if (now > until) {
             SummonLog.disarm(this);
             SummonLog.setStatus(this, "Piece 3: TIMED OUT — no voice button tapped.");
-            SummonLog.log(this, "Piece 3 TIMED OUT: 10s passed, disarmed, nothing tapped.");
+            SummonLog.log(this, "Piece 3 TIMED OUT: arm window passed, disarmed, nothing tapped.");
             resetSession();
             return;
         }
         if (acted) return;
+        // Widget taps can arm us while the phone is locked. Never
+        // search or tap behind/over the lock screen: wait (still
+        // armed) until Louis unlocks, then the normal search runs
+        // and its fallback timer starts from the unlock, not from
+        // behind the keyguard.
+        KeyguardManager keyguard = (KeyguardManager)
+                getSystemService(Context.KEYGUARD_SERVICE);
+        if (keyguard != null && keyguard.isKeyguardLocked()) {
+            if (!lockedLogged) {
+                lockedLogged = true;
+                SummonLog.setStatus(this,
+                        "Piece 3: ARMED, waiting for unlock…");
+                SummonLog.log(this, "Piece 3: Muse event seen but keyguard "
+                        + "is locked. Waiting for unlock; nothing tapped.");
+            }
+            return;
+        }
         if (armedSeenAt == 0L) {
             armedSeenAt = now;
             SummonLog.setStatus(this, "Piece 3: WAITING — Muse is open, looking for the voice button…");
@@ -118,7 +141,7 @@ public class NickTapService extends AccessibilityService {
                     && System.currentTimeMillis() > until) {
                 SummonLog.disarm(this);
                 SummonLog.setStatus(this, "Piece 3: TIMED OUT — no voice button tapped.");
-                SummonLog.log(this, "Piece 3 TIMED OUT: 10s passed, disarmed, nothing tapped.");
+                SummonLog.log(this, "Piece 3 TIMED OUT: arm window passed, disarmed, nothing tapped.");
                 resetSession();
             }
         }, delay);
@@ -129,6 +152,7 @@ public class NickTapService extends AccessibilityService {
         candidatesLogged = false;
         acted = false;
         lastSearchAt = 0L;
+        lockedLogged = false;
     }
 
     private void searchAndMaybeTap(long now) {
